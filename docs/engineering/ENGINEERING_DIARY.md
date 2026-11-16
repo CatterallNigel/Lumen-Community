@@ -4,6 +4,7 @@
 
 | Version | Date | Change |
 |---|---|---|
+| 1.8 | 2026-11-15 | Appended 1–15 November research and integration findings: Repetere immutable-SEP replay, Rogare multi-Ask context ownership, tool-routing separation, evidence and UI reconciliation, and proposed Instrumenta/CTI architecture. |
 | 1.7 | 2026-10-31 | Appended 7–31 October implementation and integration evidence: session-owned EMD/SEP lifecycle, Moderari SIE and CIM delivery, Praebere/Pontis/Rogare integration, Qwen tool-call normalisation experiments, Pi SDK tool execution, evidence export, remaining protocol conformance, and the agreed Repetere → Fiducia → stabilisation → deferred development → verification → release roadmap. |
 | 1.6 | 2026-10-06 | Added 28 September–6 October post-M0.1 architecture consolidation: Moderari/Praebere responsibility boundaries, session configuration and first-Ask materialisation, Canonical Interaction Model, Base and Specialised Adapters, Filter architecture and loopback, Vestigare/Repetere evidence boundaries, standalone IP-01 implementation strategy, and `research-foundation-next` as the next external research-build target. |
 | 1.5 | 2026-09-27 | Added 15–27 September M0.1 distribution closeout: containerisation and network boundary, runtime authorization and research licensing, integrated acceptance and provider resilience, external research distribution, Colibri provider investigation, Reasoning Assurance direction, and post-M0.1 multi-session roadmap. |
@@ -15840,3 +15841,118 @@ The next release remains provisionally named `NEXT`, and `research-foundation-ne
 
 Lumen has moved beyond an architectural proposal: real session reservation, immutable execution planning, tool dispatch and transformation evidence have now been exercised together. The remaining engineering priority is to make **replay and scheduled replay** consistent with that execution contract, then complete deferred scope and prove the whole system through formal verification. The central assurance principle remains unchanged: **record what actually happened, distinguish it from what the model said happened, and preserve enough evidence to reproduce and assess the difference.**
 
+
+
+---
+
+# 1–2 November 2026 — Repetere and the Immutable Execution Contract
+
+## Observation
+
+Repetere alignment exposed a critical distinction between reconstructing a replay from current configuration and reconstructing it from the recorded execution contract. An Original Setup replay must use the recorded immutable Session Execution Plan (SEP), including resolved execution settings, rather than reselecting contemporary Filters, Adapters or System Prompts. A New Setup replay instead resolves a new execution configuration and materialises a new SEP. Repetere remains an automated client; it does not become an alternative authority for execution validation.
+
+The Original Setup sequence was agreed as new Pontis session creation, retrieval of the recorded SEP from Vestigare, reservation of its recorded provider/model through Praebere, registration of the recorded SEP with Moderari, and normal First Ask validation and Vestigare acknowledgement before READY. Registration alone does not mean the SEP is executable or that the session is READY. The recorded-SEP registration command was implemented in Moderari and supported by tests and static checks.
+
+## Analysis
+
+A recorded SEP is a reproducibility contract, not an editable configuration template. Repetere must treat its content as opaque; only Moderari and the Session Interaction Engine (SIE) may interpret and validate its Filters, Adapters, System Prompt and execution semantics. Missing or incompatible executable components must produce a structured failure rather than a silent fallback. This applies equally to recorded ADAPTERS_DISABLED sessions, which are valid pass-through configurations when compatible.
+
+The existing Experiment → Run → child Trace hierarchy remains essential: a replay must create its own evidence and not overwrite the source recording. Recording readiness, SEP registration and First Ask materialisation have distinct lifecycle boundaries. Initial clean-database replay testing confirmed progress through reservation, model loading and recording startup, but also exposed later execution errors requiring investigation; those early runs do not establish full end-to-end acceptance.
+
+## Decision and status
+
+Drop backward compatibility with legacy replay configuration and system-prompt provenance. Retain the recorded SEP as the sole Original Setup execution source, with current executability validated by Moderari/SIE. The Moderari registration increment is implemented; comprehensive Original/New Setup acceptance and failure-path verification remain ongoing.
+
+---
+
+# 3–8 November 2026 — Conversation Context Is a Client Responsibility
+
+## Observation
+
+An audit of Rogare's successive Asks identified the need for one canonical, accumulated conversation history. The client must construct the model-facing sequence across multiple Asks, including user messages, assistant responses, tool calls and tool results. Pontis transports and routes the interaction; Moderari applies the materialised SEP and execution transformations; neither should independently reconstruct Rogare's conversation history. Vestigare records what occurred, and Repetere replays through its own client contract rather than rebuilding Rogare's live history.
+
+The work was divided into two increments: RCH-01 establishes Rogare-owned canonical multi-Ask history; RCH-02 relocates Rogare tool-call detection, Pi SDK execution, result handling, model continuation and related history handling out of Pontis and into Rogare. A live RCH-01 test using Gemma3:4b with the None Execution Profile produced supporting Vestigare evidence for accumulated multi-Ask continuity.
+
+## Analysis
+
+History ownership must follow the origin of the client interaction. A transport service that also composes model messages risks duplication, omission and divergence between interactive and replay clients. Tool responses must become part of the same canonical conversation that produced the corresponding tool calls, with correct ordering and correlation. Moving responsibility to Rogare reduces ambiguity without changing the First Ask SEP materialisation contract.
+
+The architecture deliberately preserves distinct tool hosts: Rogare sessions use the Rogare Pi SDK host, while Repetere sessions retain their functioning Pi ACP integration. A common Pontis routing layer must not erase that client-specific execution boundary.
+
+## Decision and status
+
+RCH-01 has live supporting evidence. RCH-02 is the agreed ownership correction and remains subject to end-to-end verification. Do not modify Repetere's established Pi ACP replay path as a side effect of Rogare/Pontis refactoring. Continue to inspect Vestigare traces for correct multi-Ask ordering and tool-result continuity.
+
+---
+
+# 8–11 November 2026 — Session Discoverability and Tool-Host Boundaries
+
+## Observation
+
+Testing showed that an ADAPTERS_DISABLED session using the None Execution Profile can reach READY with a materialised SEP and produce a valid recorded conversation. This raised a separate session-discoverability question: the absence of enabled Adapters or Tools must not make an otherwise completed Moderari session disappear from operational views.
+
+Rogare tool-host work also highlighted the distinction between a configured working directory and an enforced filesystem boundary. The current Pi SDK `safePath()` containment is accepted as a temporary implementation constraint, not as Lumen's intended long-term research policy. The longer-term host should be capable of accessing OS/container-permitted paths, with the working directory serving as a default rather than a mandatory sandbox.
+
+## Analysis
+
+Session lifecycle status must be based on authoritative lifecycle events and SEP materialisation, not on whether a particular Filter was active. Likewise, a tool's execution permissions belong to the tool host and deployment environment; they should not be silently conflated with Moderari's execution-profile semantics.
+
+## Decision and status
+
+A READY session with a materialised SEP should remain discoverable even when execution is pass-through. Investigation of Moderari's session-list behaviour was explicitly deferred until the Rogare/Pontis RCH-02 work is complete. Preserve the temporary Pi SDK filesystem constraint for current stabilisation; revisit the host-access policy and Docker mount configuration in later development.
+
+---
+
+# 11–15 November 2026 — Repetere Inspection, Evidence and Operational UI
+
+## Observation
+
+Repetere integration and inspection work continued beyond the initial recorded-SEP contract. A replay could remain active while its UI temporarily displayed an HTTP 500 Internal Server Error; on returning to the UI, the running replay was still visible. This separates a transient UI/request failure from proof of replay execution failure. The Repetere and Servire operational logs were identified as the appropriate evidence for root-cause investigation, rather than inferring a cause from the displayed error alone.
+
+Context reconciliation became an explicit inspection concern. A context-reconciliation export route was identified at `/ui/runs/{run_id}/context-reconciliation/export`, but the existence of a backend export route did not establish that the operator could discover or invoke it from Repetere's Inspect UI. The requested UI integration was a visible export action within Inspect, not an undiscoverable standalone endpoint.
+
+## Analysis
+
+Operational observability requires both correct evidence generation and a usable path to inspect or export it. An API capability that is not surfaced in the normal inspection workflow remains operationally incomplete. Similarly, replay execution state, browser rendering, HTTP request status and persisted evidence are separate signals and should not be collapsed into a single success/failure conclusion.
+
+## Decision and status
+
+Retain context reconciliation as an inspectable, exportable replay artefact and expose it through the Inspect UI. The reported HTTP 500 requires log-grounded diagnosis and regression testing; the available discussion does not establish a definitive root cause. Do not classify UI export integration or the 500 correction as verified solely because implementation was requested.
+
+---
+
+# 14–15 November 2026 — Instrumenta and the Canonical Tool Interface
+
+## Observation
+
+The proposed Instrumenta architecture extends Lumen's tool research beyond the temporary Pi SDK and Pi ACP implementations. The goal is to support Lumen-native tool hosting and external tool providers over protocols such as HTTP, MCP and ACP while preserving protocol-independent tool definitions and execution contracts.
+
+A responsibility correction was agreed: tool selection and Tools Filter configuration belong within Moderari's Filter configuration workflow, not Servire. At First Ask, Moderari/SIE validate the selected Filter and the availability of its required tools. If a required tool is unavailable, the Filter cannot be considered executable and the Ask must be rejected rather than starting with a silently reduced tool set.
+
+The proposed Canonical Tool Interface (CTI) is separate from Moderari's Canonical Interaction Model (CIM). CTI must account for commonality and differences across tool-provider transports and client/model protocols. Lumen currently deals with OpenAI- and Anthropic-style client/model interactions; tool requests and results must be translated without losing the originating interaction's protocol semantics.
+
+## Analysis
+
+A tool invocation crosses several independently meaningful boundaries: model-facing tool declaration, client/model protocol representation, canonical tool identity and argument contract, provider transport, execution, result/error representation, and return to the originating client/model protocol. CIM and CTI overlap at these boundaries but do not have identical lifecycles or responsibilities. Combining them prematurely would couple model interaction normalisation to tool-host transport details.
+
+The CTI requires further design before its schema, ownership, protocol negotiation and error taxonomy can be fixed. In particular, a tool's availability at First Ask and a tool invocation's runtime failure are different events and should produce distinct evidence.
+
+## Decision and status
+
+Keep CTI distinct from CIM. Preserve the First Ask SEP validation boundary and the rule that tool unavailability invalidates the dependent Tools Filter. Treat Instrumenta and CTI as an architectural direction under discussion, not a completed implementation. Investigate common protocol semantics before committing to a canonical schema or replacing the existing Pi integrations.
+
+---
+
+# 15 November 2026 — Consolidated Engineering Position
+
+## Observation
+
+The period since 31 October has concentrated on ensuring that Lumen's recorded execution contract, interactive client context, tool execution and operational evidence remain consistent across service boundaries. The principal changes are not isolated UI or SDK features; they are corrections to ownership and reproducibility.
+
+## Analysis
+
+Four distinctions now guide further integration: a recorded SEP versus current configuration; client-owned conversation history versus transport; declared/available tools versus actually executed tools; and successful execution versus visible, inspectable evidence. Each distinction supports the broader Reasoning Assurance objective of separating model behaviour from orchestration and infrastructure effects.
+
+## Decision and next verification priorities
+
+Continue Repetere Original/New Setup and context-reconciliation verification; complete and validate Rogare/Pontis RCH-02 without disturbing Repetere ACP execution; diagnose transient Repetere UI failures from operational logs; revisit Moderari session discoverability after RCH-02; and develop Instrumenta/CTI through explicit protocol and ownership analysis. Preserve the previously agreed sequence of Repetere, Fiducia, cross-service stabilisation, deferred requirements, formal verification and the provisional NEXT release. None of these outstanding items is declared complete by this diary update.
