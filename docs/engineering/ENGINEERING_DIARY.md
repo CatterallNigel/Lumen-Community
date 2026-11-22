@@ -4,6 +4,7 @@
 
 | Version | Date | Change |
 |---|---|---|
+| 1.9 | 2026-11-22 | Appended 16–22 November Repetere forensic reconciliation, Vestigare concurrent recording, Pontis recording and Pi ACP routing corrections, and evidence-based closure of Pi/Repetere concurrency verification. |
 | 1.8 | 2026-11-15 | Appended 1–15 November research and integration findings: Repetere immutable-SEP replay, Rogare multi-Ask context ownership, tool-routing separation, evidence and UI reconciliation, and proposed Instrumenta/CTI architecture. |
 | 1.7 | 2026-10-31 | Appended 7–31 October implementation and integration evidence: session-owned EMD/SEP lifecycle, Moderari SIE and CIM delivery, Praebere/Pontis/Rogare integration, Qwen tool-call normalisation experiments, Pi SDK tool execution, evidence export, remaining protocol conformance, and the agreed Repetere → Fiducia → stabilisation → deferred development → verification → release roadmap. |
 | 1.6 | 2026-10-06 | Added 28 September–6 October post-M0.1 architecture consolidation: Moderari/Praebere responsibility boundaries, session configuration and first-Ask materialisation, Canonical Interaction Model, Base and Specialised Adapters, Filter architecture and loopback, Vestigare/Repetere evidence boundaries, standalone IP-01 implementation strategy, and `research-foundation-next` as the next external research-build target. |
@@ -15956,3 +15957,135 @@ Four distinctions now guide further integration: a recorded SEP versus current c
 ## Decision and next verification priorities
 
 Continue Repetere Original/New Setup and context-reconciliation verification; complete and validate Rogare/Pontis RCH-02 without disturbing Repetere ACP execution; diagnose transient Repetere UI failures from operational logs; revisit Moderari session discoverability after RCH-02; and develop Instrumenta/CTI through explicit protocol and ownership analysis. Preserve the previously agreed sequence of Repetere, Fiducia, cross-service stabilisation, deferred requirements, formal verification and the provisional NEXT release. None of these outstanding items is declared complete by this diary update.
+
+---
+
+# 16–18 November 2026 — Repetere Context Overlap and Forensic Reconstruction
+
+## Observation
+
+Repeated replay testing exposed duplicated Pi ACP tool interactions within reconstructed model context. One run terminated with a downstream HTTP 502 after a strict integrity guard detected reused tool-call identifiers. The diagnostic question was whether duplication originated in Pi continuation output or in Repetere's history rebasing and accumulation. A duplicated identifier by itself was insufficient to distinguish a harmless overlapping replay window from a conflicting interaction.
+
+The agreed reconciliation policy distinguishes three cases. An incoming interaction with the same identifier, tool name, arguments and corresponding result as an existing interaction is an overlap and is retained only once. Reuse of an identifier with differing name, arguments or result is an integrity conflict and must be rejected. A previously unseen identifier is appended normally. Diagnostic fields were extended to record removed overlap counts and identifiers, and conflicting identifiers.
+
+RCR-01 established an append-only forensic repository for the raw source trace, model messages, complete Pi ACP interactions, tool identifier mappings, and Repetere's before/after canonical context at processing steps. RCR-02 removed confirmed synthetic empty user placeholders from Pi continuations while retaining non-empty content. Subsequent replay evidence showed successful completion without the earlier 5xx failure.
+
+## Analysis
+
+Repetere must distinguish context overlap from context corruption. Replaying or rebasing an already-known tool interaction twice can inflate model context and alter apparent conversation history even when each individual tool call is valid. Conversely, blindly discarding a reused identifier could conceal a genuine inconsistency. Preserving the raw and transformed forms permits independent reconstruction of the earliest divergence without assuming which component caused it.
+
+## Decision and status
+
+Preserve exact-match de-duplication and structured rejection of conflicting reused identifiers. RCR-05 is expressly limited to exhaustive evidence capture and export for independent human or scripted analysis. It must not change context-builder behaviour, introduce an automatic verifier, or assign self-generated correctness verdicts.
+
+---
+
+# 19–20 November 2026 — Vestigare Concurrent Recording and Pontis Session Eligibility
+
+## Observation
+
+Vestigare's original recording workflow was extended to support multiple simultaneous recordings without weakening session ownership. The agreed lifecycle is one recording per Pontis session for its entire lifetime: manual and automatic starts share the same session identity; a stopped or failed recording cannot be restarted as a second recording for that session; and failures preserve existing evidence without automatic resumption.
+
+Pontis introduced narrowly scoped read-only operations for listing live sessions and checking recording eligibility. Eligible sessions include `established` and `active_execution`; Vestigare must check eligibility immediately before creating a recording. Termination arriving during a START operation must prevent late recording creation.
+
+Vestigare's operational interface was reorganised into Live Pontis Sessions, Active Recordings and Recorded Traces, retaining conversation and message inspection. The API uses `session_id` to identify recording START and STOP operations. Tests and integration evidence supported single-session Rogare and Repetere recording paths, while broader concurrency validation remained a separate requirement.
+
+## Analysis
+
+Recording eligibility is a session-lifecycle fact owned by Pontis, not an assumption Vestigare should infer from cached state. A pre-create check and termination race guard prevent orphan recordings. Enforcing a single recording identity per session also avoids ambiguous or fragmented evidence when comparing live and replay executions.
+
+## Decision and status
+
+Retain Pontis as authoritative for live-session eligibility and owner-specific termination notification. Vestigare may query only the minimum read-only session information needed for recording. Do not infer successful multi-session concurrency merely from single-session recording tests; require concurrent trace and execution evidence.
+
+---
+
+# 19–21 November 2026 — Replay Transport Regression and Evidence Discipline
+
+## Observation
+
+A Pontis change intended to address Pi ACP continuation behaviour was followed by a replay in which the model appeared to complete its requests but Vestigare captured only two messages against sixteen in the source trace. Because the original trace had been recorded successfully, the immediate evidence pointed toward changed interaction forwarding along the Pontis/Repetere recording path, not a general inability of Vestigare to record messages.
+
+The agreed recovery approach was to revert the recent Pontis-only changes to the previously functioning recording path, then introduce the Pi ACP lazy-session-load correction separately and retest. This avoided combining a recording regression with unrelated changes to Repetere or Vestigare.
+
+Further repeated-run investigation used source and replay traces, Moderari execution evidence, service logs and the `replay_context_reconciliations` collection. Evidence from completed runs was assessed separately from transient failures and from the integrity of context reconstruction.
+
+## Analysis
+
+A successful model response is not proof that the corresponding trace is complete. Transport delivery, recording, context reconstruction and model execution are distinct observable properties. When a narrow change coincides with loss of recorded messages, restoring the last known-good forwarding path before adding the intended correction limits the number of plausible causes.
+
+## Decision and status
+
+Preserve known-good recording behaviour while isolating Pi ACP lifecycle fixes. Judge replay correctness using recorded message sequences, tool interactions, canonical context and Moderari evidence rather than HTTP success alone. Do not attribute a defect to Vestigare without evidence that recording was invoked correctly.
+
+---
+
+# 21–22 November 2026 — PCC-01 Authenticated Pi ACP Re-entry Isolation
+
+## Observation
+
+Concurrent direct Pi and Repetere use exposed a session-classification risk at the Pontis HTTP boundary. A direct Pi request and a Pi ACP request managed by Repetere must not be treated as the same session simply because they share the same transport or model-facing endpoint.
+
+PCC-01 introduced authenticated identification for managed Pi ACP re-entry, using an `x-lumen-managed-pi` HMAC marker. Only authenticated managed re-entry may be rebound to its originating Repetere session. Unrelated direct Pi HTTP requests retain independent Pontis session identity. The patch was also adjusted for reported Ruff and Mypy issues before concurrent execution testing.
+
+## Analysis
+
+The origin and ownership of a session must be established by authenticated routing context, not inferred from endpoint similarity. Rebinding a direct external request into a managed replay session would compromise trace attribution, immutable SEP association, termination routing and the validity of replay comparisons. The correction is therefore an isolation boundary, not merely an HTTP compatibility adjustment.
+
+## Decision and status
+
+Retain authenticated managed re-entry and independent direct Pi session creation. Validate the boundary from both Vestigare recording data and Moderari execution evidence, including session identifiers, interaction correlation and SEP hashes.
+
+---
+
+# 22 November 2026 — Concurrent Pi and Repetere Verification: PASS
+
+## Observation
+
+A concurrent run was examined using two Vestigare recordings with embedded messages and 133 Moderari execution-evidence events. The direct Pi session and Repetere session overlapped in time and both completed.
+
+| Verification measure | Direct Pi | Repetere |
+|---|---:|---:|
+| Recording status | completed | completed |
+| Recorded messages | 14 | 14 |
+| Consecutive message sequence | 1–14 | 1–14 |
+| Request/response pairs | 7 / 7 | 7 / 7 |
+| HTTP responses | seven 200 | seven 200 |
+| Moderari evidence events | 59 | 74 |
+| Moderari outcomes | all PASS | all PASS |
+| Terminal evidence events | seven successful | seven successful |
+| Consistent session SEP hash | yes | yes |
+
+All 28 recorded messages carried the correct session identifier. The two recordings shared no exchange identifiers; Moderari evidence shared no `interaction_id` between sessions. Each session's Moderari events consistently referenced its own session identifier and its own immutable execution-plan hash. The distinct plan hashes remained stable throughout their respective event streams. Repetere's Moderari `trace_exchange_id` was unset, whereas Pi's was populated, but the remaining identifiers and evidence did not indicate misattribution.
+
+The concurrent recording lifetimes were independently confirmed. There was no observed cross-session message contamination, plan crossover, incorrect ownership attribution or premature termination.
+
+## Analysis
+
+This result supports a stronger conclusion than “both clients returned successful answers.” The recording and execution layers independently preserve session identity, message ordering and plan association while the sessions overlap. Those properties are essential if Lumen is to attribute behavioural differences to model execution rather than accidental mixing of requests or evidence.
+
+The result validates the tested Pi/Repetere concurrency configuration; it is not a claim that every possible client combination or failure mode has been exhaustively tested.
+
+## Decision and status
+
+**PCC-01 concurrent Pi/Repetere session integrity: VERIFIED — PASS.**
+
+The current concurrency investigation is **closed**. No further corrective changes are warranted in Pontis, Moderari, Vestigare or Repetere without new evidence of a defect. Any future issue should be investigated on its own merits and should reopen concurrency work only if evidence specifically implicates session isolation or attribution.
+
+The next planned verification activity is Fiducia's extended scheduled replay testing against this established baseline. Broader client-combination testing, if undertaken, is separate coverage rather than a prerequisite for closing the present investigation.
+
+---
+
+# 22 November 2026 — Engineering Position and Next Phase
+
+## Observation
+
+The November work moved from implementation-level correction to evidence-led verification. Repetere context reconstruction now has explicit overlap and conflict handling and an append-only forensic trail; Vestigare has a defined concurrent-recording lifecycle; Pontis distinguishes authenticated managed Pi ACP re-entry from direct Pi requests; and the concurrent Pi/Repetere test provides correlated trace and execution evidence.
+
+## Analysis
+
+The central lesson is that session integrity is not demonstrated by model output alone. It requires agreement between transport ownership, immutable execution configuration, recorded message sequences, correlation identifiers and execution evidence. Once those independently support the same conclusion, additional speculative changes risk destabilising a working baseline.
+
+## Decision and next verification priorities
+
+Close the current concurrency investigation as passed and preserve the validated components. Continue with Fiducia extended scheduled replay runs, including inspection of trace completeness and Repetere forensic context evidence. Keep Instrumenta/CTI design, Moderari session discoverability and other deferred architecture questions distinct from the completed concurrency investigation. Reopen an established component only when new reproducible evidence justifies doing so.
