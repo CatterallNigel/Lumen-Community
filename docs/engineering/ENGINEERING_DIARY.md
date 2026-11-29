@@ -4,6 +4,7 @@
 
 | Version | Date | Change |
 |---|---|---|
+| 1.10 | 2026-11-29 | Appended 23-29 November Repetere preparation, fixed SEP reuse, concurrent execution, Pontis ACP lifecycle controls and Fiducia scheduling evidence. |
 | 1.9 | 2026-11-22 | Appended 16–22 November Repetere forensic reconciliation, Vestigare concurrent recording, Pontis recording and Pi ACP routing corrections, and evidence-based closure of Pi/Repetere concurrency verification. |
 | 1.8 | 2026-11-15 | Appended 1–15 November research and integration findings: Repetere immutable-SEP replay, Rogare multi-Ask context ownership, tool-routing separation, evidence and UI reconciliation, and proposed Instrumenta/CTI architecture. |
 | 1.7 | 2026-10-31 | Appended 7–31 October implementation and integration evidence: session-owned EMD/SEP lifecycle, Moderari SIE and CIM delivery, Praebere/Pontis/Rogare integration, Qwen tool-call normalisation experiments, Pi SDK tool execution, evidence export, remaining protocol conformance, and the agreed Repetere → Fiducia → stabilisation → deferred development → verification → release roadmap. |
@@ -16089,3 +16090,80 @@ The central lesson is that session integrity is not demonstrated by model output
 ## Decision and next verification priorities
 
 Close the current concurrency investigation as passed and preserve the validated components. Continue with Fiducia extended scheduled replay runs, including inspection of trace completeness and Repetere forensic context evidence. Keep Instrumenta/CTI design, Moderari session discoverability and other deferred architecture questions distinct from the completed concurrency investigation. Reopen an established component only when new reproducible evidence justifies doing so.
+
+---
+
+# 23–28 November 2026 — Durable Replay Preparation and Recovery
+
+## Observation
+
+Repetere’s New Setup now stages the provider, model and Execution Profile selected for the Experiment. Provider and model discovery is session-independent. Starting a Run establishes a Pontis session, reserves the model through Praebere, selects the configuration in Moderari and obtains the First Ask SEP acknowledgement. The Run and Experiment claim are persisted before the external preparation steps. REC-06 established how Pontis closure, model release and Vestigare child Trace finalisation settle the Run and release that claim. Repetere can reconcile an interrupted Run after restart and retain its recorded outcome and evidence.
+
+The first live New Setup attempt returned HTTP 409, “Run is not durably prepared.” Repetere had created the Run and claimed the Experiment, but had yet to send Pontis a session-start command. Reconciliation later labelled the Run `SERVICE_RESTART` and left the Experiment in **Recovery Required**. The failing check compared the complete in-memory Run with its MongoDB round trip. Timestamp precision was the likely mismatch, although the logs did not identify the differing field.
+
+## Decision and evidence
+
+REC-07 (Repetere 0.20.21) reads the Run back by ID, checks that it is still running and uses that persisted copy. The Experiment must still be owned by that Run. A proven pre-dispatch failure preserves the actual reason, settles cleanup as **Not Required** and returns the Experiment to editable **Staged** through the existing cleanup path. A stranded Run can take that recovery path if durable evidence establishes non-dispatch. An unassigned session placeholder alone leaves open the possibility of a lost Pontis acknowledgement.
+
+New Setup, Original Setup and Run Again completed in the live follow-up. Stopping Moderari exercised a separate preparation failure after Pontis had assigned a session. The Run showed the EMD handover failure and recovered after Moderari restarted. Those live runs left the proven pre-dispatch and stranded-claim recovery branches outside their coverage.
+
+---
+
+# 28 November 2026 — Fixed SEP Reuse and the Common Execution Path
+
+## Observation
+
+Two live tests established the boundary between an Execution Profile and an accepted SEP. Deleting a selected Execution Profile before the first Start caused Moderari to reject preparation. Repetere preserved the error, settled cleanup and returned the Experiment to editable **Staged**. In the reverse order, the first Run accepted and fixed its SEP before the profile was deleted, and Run Again successfully reused that SEP. REC-08 therefore depends on a durable First Ask acknowledgement and a fixed plan associated with the Experiment.
+
+## Decision and evidence
+
+REC-09 (Repetere 0.20.22–0.20.23) removed the separate Original Setup execution path. Staging Original Setup supplies the recorded model and SEP. Start then uses the same preparation, fixed SEP registration, First Ask acknowledgement and cleanup as New Setup Run Again. The outgoing SEP registration is rebound to the new Pontis session, and the Experiment retains Original Setup as provenance. A New Setup first Run still selects an Execution Profile and fixes the SEP on acceptance. Two live Original Setup Runs exercised the common path. The regression pass also aligned the test fixtures and Praebere client factory typing with that path.
+
+---
+
+# 28–29 November 2026 — Concurrent Repetere Runs
+
+## Analysis and decision
+
+The first increment (Repetere 0.20.24) audited ownership, ingress routing and retirement before lifting the service-wide limit. The second increment (0.20.25) enabled overlapping Runs for different Experiment IDs, including Experiments staged from the same source Trace. The durable Experiment claim serialises execution for that Experiment. Session-addressed provider traffic and callbacks resolve to the owning Run, with per-Run locking and cleanup. Evidence sequence and child Trace identity follow the same owner. Stop requires a Run ID when multiple Runs are active.
+
+Both replays use their configured working directory for reads and writes. Shared directories can produce overwrites or file-lock contention. We deferred filesystem isolation because injecting a per-session write instruction would change the experiment stimulus. Session file management remains an open design topic.
+
+## Live evidence
+
+The first overlap paired a Qwen Original Setup replay with a BotPsy New Setup replay. The latter completed, while the Qwen Run stopped advancing and was ended manually. A repeat completed both Runs. Later wire diagnostics reproduced the missing ACP terminal response with a mixed-model pair and with two BotPsy Experiments using different profiles. One pi-acp process hosted distinct ACP sessions, with separate JSON-RPC prompt request IDs. The successful peer’s reply matched its own request while the stalled request had no terminal reply. The evidence establishes overlapping ACP prompts in those tests and leaves Pi’s internal cause unresolved.
+
+---
+
+# 29 November 2026 — Pontis ACP Timeouts, Dispatch and Session Queue
+
+## Observation and decisions
+
+Pontis 0.8.3 placed ACP wire diagnostics in a dedicated log. Pontis 0.8.4 and Repetere 0.20.26 added a 60-second completion grace period after a terminal provider response. If the ACP prompt fails to return its terminal reply, Pontis cancels the owning ACP prompt and closes the session. Repetere reports `ACP_PROMPT_COMPLETION_TIMEOUT` and preserves the partial child Trace. A live Qwen timeout exercised this path while BotPsy continued to completion.
+
+Pontis 0.8.5 introduced the opt-in `acp.serialize_replay_prompts` switch. Its FIFO gate exposed a separate timeout boundary. Repetere began waiting for the provider request at submission, so a prompt queued behind another prompt failed its rendezvous before Pontis could dispatch it. Pontis 0.8.6 and Repetere 0.20.27 moved the deadline to a correlated dispatch notification through Nuntius. Pontis sends it after writing the ACP prompt in either mode. Repetere matches the Lumen session and prompt IDs. A provider request that arrives first satisfies the wait, and queue wait has a separate deadline.
+
+The next serialised run stalled after Pontis returned a tool-call response. Pi reported no tool execution, follow-up provider request or `end_turn`. The other replay’s prompt remained queued, so only one prompt reached Pi. The completion grace period had yet to arm because the provider response called for a tool continuation. The second ACP `session/new` had overlapped the first prompt, which gave us a narrower condition to test.
+
+## Live evidence and open question
+
+Pontis 0.8.7 placed lazy `session/new` and `session/prompt` under the same FIFO gate when serialisation is enabled. Pontis acknowledges queue entry immediately and sends the existing dispatch notification when it writes the prompt. In the two-BotPsy retest, the second replay waited 22.25 seconds before Pontis sent its `session/new`, after the first prompt returned `end_turn`. Repetere consumed all five terminal replies across the two Runs. Both completed cleanup and their child Traces.
+
+This verifies serialization of session creation and prompt execution in the tested configuration. The result supports the session-creation overlap hypothesis, while the internal cause of the earlier stall remains unconfirmed. An ACP prompt that stops progressing after a tool-call response still needs separate timeout coverage.
+
+---
+
+# 29 November 2026 — Fiducia Concurrent Scheduling and Same-Experiment Queueing
+
+## Observation and decision
+
+Fiducia 0.7.3 waited for an entire scheduled execution before claiming another due schedule. This allowed a slow replay to delay another Experiment even though Repetere supported overlap. Fiducia 0.7.4 persists due occurrences and dispatches different prepared replay IDs independently. MongoDB enforces one running execution per prepared replay ID. Later occurrences targeting the same Experiment wait in scheduled order, and the Runs within one execution remain sequential. A queued occurrence survives restart. Fiducia also checks Repetere readiness so a manual Run or pending cleanup can delay the next dispatch. Fiducia controls replay execution admission, and Pontis controls ACP prompt admission.
+
+## Live evidence
+
+- **Different Experiments, same model.** Two five-minute BotPsy schedules, offset by two minutes, produced six successful executions across three overlapping cycles. Fiducia retained their execution history after schedule cancellation. Pontis recorded 16 `end_turn` replies, all consumed by Repetere. Two prompts waited for an ACP slot, with a longest wait of 32.3 seconds.
+- **Different Experiments, mixed models and queued occurrences.** The same source Trace was used for Qwen every 15 minutes and BotPsy every five minutes. The operator reported three Qwen and seven BotPsy Runs completing successfully, all with a **Diverged** comparison outcome. Fiducia showed both Experiments running concurrently and later occurrences queued behind their own active execution. At 4:00 p.m. PST, both new occurrences were queued while the 3:45 Qwen and 3:55 BotPsy executions remained active.
+
+## Engineering position
+
+The live tests support concurrent execution across Experiments, queued recurrence for an occupied Experiment, and serialised ACP progress with Pontis’s switch enabled. **Diverged** records a difference from the source Trace. Run completion, cleanup and recording status describe the operational result independently. The validated replay configuration is Fiducia 0.7.4, Repetere 0.20.27 and Pontis 0.8.7 with ACP serialisation enabled.

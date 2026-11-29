@@ -41,12 +41,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "docs/research/SELECTED_EXPERIMENTAL_INVESTIGATIONS.md",
+                "file": "docs/releases/Next/current/LUMEN-Repetere-Development-Handover-2026-11-27.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "SELECTED_EXPERIMENTAL_INVESTIGATIONS"
+              "title": "LUMEN-Repetere-Development-Handover-2026-11-27"
             }
           }
         ],
@@ -220,6 +220,7 @@
   },
   "active": "c9ca3f1f4d9c6064",
   "lastOpenFiles": [
+    "docs/research/SELECTED_EXPERIMENTAL_INVESTIGATIONS.md",
     "docs/architecture/LUMEN_DEVELOPMENT_REQUIREMENTS—REPETERE_EXPERIMENT_STRUCTURE_AND_MODERARI_SYSTEM_PROMPT_POLICY.md",
     "docs/architecture/LUMEN_DEVELOPMENT_REQUIREMENTS—EXTERNAL_RESEARCH_M0.1_READINESS.md",
     "docs/architecture/LUMEN_DEVELOPMENT_REQUIREMENTS-4REPETERE_EXPERIMENT_STRUCTURE_AND_MODERARI_SYSTEM_PROMPT_POLICY.md",
@@ -231,7 +232,6 @@
     "docs/README.md",
     "docs/releases/Next/current/LUMEN-Repetere-Increment-01-Source-Audit-and-Contracts-2026-10-31.md",
     "README.md",
-    "docs/research/SELECTED_EXPERIMENTAL_INVESTIGATIONS.md",
     "docs/engineering/reviews/LUMEN_COMMUNITY_NOTABLE_CHANGES_REVIEW_2026-11-04.md",
     "docs/engineering/reviews",
     "docs/engineering/New folder",
